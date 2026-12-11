@@ -1256,6 +1256,7 @@
         if (visualCenter <= nr.top + nr.height / 2) break;
         list.insertBefore(d.row, next.nextSibling);
         d.shift += nr.height;
+        d.row.style.transform = "translateY(" + (rawDy - d.shift) + "px)";
       } else if (rawDy < 0) {
         const prev = rows[i - 1];
         if (!prev) break;
@@ -1263,6 +1264,7 @@
         if (visualCenter >= pr.top + pr.height / 2) break;
         list.insertBefore(d.row, prev);
         d.shift -= pr.height;
+        d.row.style.transform = "translateY(" + (rawDy - d.shift) + "px)";
       } else {
         break;
       }
@@ -1322,6 +1324,7 @@
       if (!dragState || ev.pointerId !== dragState.pointerId) return;
       ev.preventDefault();
       if (Math.abs(ev.clientY - dragState.startY) > 4) dragState.moved = true;
+      setDragTransform(ev);
       reorderDuringDrag(ev);
       setDragTransform(ev);
     };
