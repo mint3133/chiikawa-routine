@@ -1,7 +1,7 @@
 /* 치이카와 루틴체크 — Service Worker (단독 앱)
  * /chiikawa-routine/ 범위 전용. 네트워크 우선, 실패 시 캐시 폴백.
  */
-const CACHE = 'chiikawa-routine-standalone-v1';
+const CACHE = 'chiikawa-routine-standalone-v2';
 const SCOPE_PATH = '/chiikawa-routine/';
 const PRECACHE = [
   './',

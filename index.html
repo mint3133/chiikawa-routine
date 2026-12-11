@@ -331,20 +331,56 @@
   }
 
   .routine-row.editing {
-    grid-template-columns: 58px minmax(0, 1fr) 104px;
+    grid-template-columns: 28px 44px minmax(0, 1fr) 130px;
+  }
+
+  .cell-handle {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-right: 1.5px solid var(--line);
+    background: rgba(255, 255, 255, 0.6);
+    color: var(--muted);
+    font-size: 15px;
+    line-height: 1;
+    cursor: grab;
+    touch-action: none;
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+  }
+
+  .cell-handle:active,
+  .routine-row.dragging .cell-handle {
+    background: var(--pink-soft);
+    color: var(--pink);
+  }
+
+  .routine-row.dragging {
+    position: relative;
+    z-index: 30;
+    border-radius: 14px;
+    box-shadow: 0 10px 22px rgba(74, 53, 49, 0.22), 0 0 0 2px var(--pink);
+    cursor: grabbing;
+  }
+
+  .routine-row.dragging .cell-time,
+  .routine-row.dragging .cell-main,
+  .routine-row.dragging .edit-controls {
+    opacity: 0.95;
   }
 
   .edit-controls {
     display: flex;
     align-items: center;
     justify-content: center;
-    gap: 4px;
+    gap: 2px;
     background: rgba(255, 255, 255, 0.85);
     padding: 6px 4px;
   }
 
   .move-btn, .trash-btn {
-    width: 28px;
+    width: 26px;
     height: 30px;
     border: 1.5px solid var(--border);
     border-radius: 8px;
@@ -357,6 +393,95 @@
     align-items: center;
     justify-content: center;
     padding: 0;
+  }
+
+  .move-btn.icon-btn {
+    font-size: 13px;
+    background: #fffafc;
+  }
+
+  /* Inline routine editor */
+  .inline-editor {
+    grid-column: 1 / -1;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 10px 10px 12px;
+    background: #fffafc;
+    border-top: 1.5px dashed var(--line);
+    user-select: text;
+    -webkit-user-select: text;
+  }
+
+  .ie-emoji-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+  }
+
+  .ie-emoji {
+    width: 30px;
+    height: 30px;
+    border: 1.5px solid #e2cdd3;
+    border-radius: 9px;
+    background: #fff;
+    font-size: 15px;
+    line-height: 1;
+    cursor: pointer;
+    padding: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .ie-emoji.selected {
+    border-color: var(--pink);
+    background: var(--pink-soft);
+    box-shadow: inset 0 0 0 1.5px var(--pink);
+  }
+
+  .ie-fields {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+  }
+
+  .ie-time {
+    width: 62px;
+    height: 36px;
+    flex-shrink: 0;
+    border: 1.8px solid #d9c5ca;
+    border-radius: 10px;
+    padding: 0 6px;
+    font-size: 13px;
+    font-family: inherit;
+    color: var(--ink);
+    background: #fff;
+    text-align: center;
+  }
+
+  .ie-name {
+    flex: 1;
+    min-width: 0;
+    height: 36px;
+    border: 1.8px solid #d9c5ca;
+    border-radius: 10px;
+    padding: 0 10px;
+    font-size: 14px;
+    font-family: inherit;
+    color: var(--ink);
+    background: #fff;
+  }
+
+  .ie-time:focus, .ie-name:focus {
+    outline: none;
+    border-color: var(--pink);
+  }
+
+  .ie-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 6px;
   }
 
   .move-btn:disabled {
@@ -537,6 +662,7 @@
 
   /* Inline Delete Confirm */
   .confirm-bar {
+    grid-column: 1 / -1;
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -789,7 +915,7 @@
 (function () {
   const ROUTINES_KEY = "chiikawa_routines_v1";
   const DONE_PREFIX = "chiikawa_done_";
-  const EMOJIS = ["✨", "☕", "💊", "🍽️", "🧹", "🐱", "🧴", "💧", "🏃", "📖"];
+  const EMOJIS = ["✨", "☕", "💊", "🍚", "🍽️", "🧹", "🐱", "🧴", "💧", "🏃", "📖"];
   const DOW = ["월", "화", "수", "목", "금", "토", "일"];
 
   const DEFAULT_ROUTINES = [
@@ -821,8 +947,10 @@
   let viewMonth = Number(sessionStorage.getItem("chiikawa_view_month")) || (parseDate(selectedDate).getMonth() + 1);
   let activeTab = sessionStorage.getItem("chiikawa_tab") || "today";
   let pendingDeleteId = null;
+  let editingId = null;
   let editMode = false;
   let emojiIdx = 0;
+  let dragState = null;
 
   function loadRoutines() {
     try {
@@ -992,13 +1120,230 @@
     render();
   }
 
+  function openEditor(id) {
+    editingId = editingId === id ? null : id;
+    if (editingId) pendingDeleteId = null;
+    renderTodayList(loadRoutines());
+  }
+
+  function buildInlineEditor(r) {
+    const wrap = document.createElement("div");
+    wrap.className = "inline-editor";
+    // 입력·탭이 행의 롱프레스/드래그로 새지 않게
+    wrap.addEventListener("pointerdown", (ev) => ev.stopPropagation());
+    wrap.addEventListener("click", (ev) => ev.stopPropagation());
+
+    let chosenEmoji = r.emoji || "✨";
+    const palette = EMOJIS.slice();
+    if (!palette.includes(chosenEmoji)) palette.unshift(chosenEmoji);
+
+    const emojiRow = document.createElement("div");
+    emojiRow.className = "ie-emoji-row";
+    palette.forEach((em) => {
+      const chip = document.createElement("button");
+      chip.type = "button";
+      chip.className = "ie-emoji" + (em === chosenEmoji ? " selected" : "");
+      chip.textContent = em;
+      chip.setAttribute("aria-label", "이모지 " + em);
+      chip.addEventListener("click", () => {
+        chosenEmoji = em;
+        emojiRow.querySelectorAll(".ie-emoji").forEach((c) => c.classList.toggle("selected", c === chip));
+      });
+      emojiRow.appendChild(chip);
+    });
+
+    const fields = document.createElement("div");
+    fields.className = "ie-fields";
+
+    const timeInput = document.createElement("input");
+    timeInput.type = "text";
+    timeInput.className = "ie-time";
+    timeInput.value = r.time || "";
+    timeInput.placeholder = "때";
+    timeInput.maxLength = 6;
+    timeInput.setAttribute("aria-label", "루틴 시간");
+
+    const nameInput = document.createElement("input");
+    nameInput.type = "text";
+    nameInput.className = "ie-name";
+    nameInput.value = r.name || "";
+    nameInput.placeholder = "루틴 이름";
+    nameInput.maxLength = 30;
+    nameInput.setAttribute("aria-label", "루틴 이름");
+
+    fields.appendChild(timeInput);
+    fields.appendChild(nameInput);
+
+    const actions = document.createElement("div");
+    actions.className = "ie-actions";
+
+    const closeEditor = () => {
+      editingId = null;
+      renderTodayList(loadRoutines());
+    };
+
+    const cancelBtn = document.createElement("button");
+    cancelBtn.type = "button";
+    cancelBtn.className = "btn-xs";
+    cancelBtn.textContent = "취소";
+    cancelBtn.addEventListener("click", closeEditor);
+
+    const commit = () => {
+      const name = nameInput.value.trim();
+      if (!name) {
+        nameInput.focus();
+        return;
+      }
+      const routines = loadRoutines();
+      const item = routines.find((x) => x.id === r.id);
+      if (item) {
+        item.name = name;
+        item.emoji = chosenEmoji;
+        item.time = timeInput.value.trim() || item.time || "아침";
+        saveRoutines(routines);
+      }
+      closeEditor();
+    };
+
+    const saveBtn = document.createElement("button");
+    saveBtn.type = "button";
+    saveBtn.className = "btn-xs danger";
+    saveBtn.textContent = "저장";
+    saveBtn.addEventListener("click", commit);
+
+    nameInput.addEventListener("keydown", (ev) => {
+      if (ev.key === "Enter") { ev.preventDefault(); commit(); }
+      else if (ev.key === "Escape") { ev.preventDefault(); closeEditor(); }
+    });
+    timeInput.addEventListener("keydown", (ev) => {
+      if (ev.key === "Enter") { ev.preventDefault(); commit(); }
+      else if (ev.key === "Escape") { ev.preventDefault(); closeEditor(); }
+    });
+
+    actions.appendChild(cancelBtn);
+    actions.appendChild(saveBtn);
+
+    wrap.appendChild(emojiRow);
+    wrap.appendChild(fields);
+    wrap.appendChild(actions);
+    return wrap;
+  }
+
+  /* ---- Drag & drop (Pointer Events: Android/iOS touch works) ---- */
+  function setDragTransform(ev) {
+    if (!dragState) return;
+    const dy = ev.clientY - dragState.startY - dragState.shift;
+    dragState.row.style.transform = "translateY(" + dy + "px)";
+  }
+
+  function reorderDuringDrag(ev) {
+    if (!dragState) return;
+    const d = dragState;
+    const list = document.getElementById("routineList");
+    const rawDy = ev.clientY - d.startY;
+
+    for (let guard = 0; guard < 30; guard++) {
+      const rows = Array.from(list.querySelectorAll(".routine-row"));
+      const i = rows.indexOf(d.row);
+      if (i < 0) break;
+      const rect = d.row.getBoundingClientRect();
+      const visualCenter = rect.top + rect.height / 2;
+
+      if (rawDy > 0) {
+        const next = rows[i + 1];
+        if (!next) break;
+        const nr = next.getBoundingClientRect();
+        if (visualCenter <= nr.top + nr.height / 2) break;
+        list.insertBefore(d.row, next.nextSibling);
+        d.shift += nr.height;
+      } else if (rawDy < 0) {
+        const prev = rows[i - 1];
+        if (!prev) break;
+        const pr = prev.getBoundingClientRect();
+        if (visualCenter >= pr.top + pr.height / 2) break;
+        list.insertBefore(d.row, prev);
+        d.shift -= pr.height;
+      } else {
+        break;
+      }
+    }
+  }
+
+  function finishDrag() {
+    const d = dragState;
+    if (!d) return;
+    dragState = null;
+    const list = document.getElementById("routineList");
+    const order = Array.from(list.querySelectorAll(".routine-row")).map((el) => el.dataset.id);
+    d.row.classList.remove("dragging");
+    d.row.style.transform = "";
+
+    if (d.moved) {
+      const routines = loadRoutines();
+      const byId = new Map(routines.map((r) => [r.id, r]));
+      const next = order.map((id) => byId.get(id)).filter(Boolean);
+      routines.forEach((r) => { if (!order.includes(r.id)) next.push(r); });
+      saveRoutines(next);
+      if (navigator.vibrate) navigator.vibrate(8);
+    }
+    renderTodayList(loadRoutines());
+  }
+
+  function onHandlePointerDown(e) {
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    const handle = e.currentTarget;
+    const row = handle.closest(".routine-row");
+    if (!row) return;
+    e.preventDefault();
+    e.stopPropagation();
+
+    if (editingId) {
+      const ed = row.querySelector(".inline-editor");
+      if (ed) ed.remove();
+      editingId = null;
+    }
+    pendingDeleteId = null;
+    const panel = row.querySelector(".confirm-bar");
+    if (panel) panel.remove();
+
+    dragState = {
+      row,
+      id: row.dataset.id,
+      pointerId: e.pointerId,
+      startY: e.clientY,
+      shift: 0,
+      moved: false
+    };
+    try { handle.setPointerCapture(e.pointerId); } catch (err) {}
+    row.classList.add("dragging");
+    if (navigator.vibrate) navigator.vibrate(10);
+
+    const onMove = (ev) => {
+      if (!dragState || ev.pointerId !== dragState.pointerId) return;
+      ev.preventDefault();
+      if (Math.abs(ev.clientY - dragState.startY) > 4) dragState.moved = true;
+      reorderDuringDrag(ev);
+      setDragTransform(ev);
+    };
+    const onUp = (ev) => {
+      if (!dragState || (ev.pointerId !== undefined && ev.pointerId !== dragState.pointerId)) return;
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onUp);
+      finishDrag();
+    };
+    window.addEventListener("pointermove", onMove, { passive: false });
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onUp);
+  }
+
   function renderTodayList(routines) {
     const list = document.getElementById("routineList");
     list.innerHTML = "";
 
     const toolbar = document.createElement("div");
     toolbar.className = "routine-toolbar";
-    toolbar.innerHTML = `<span class="toolbar-hint">${editMode ? "▲▼ 순서 이동 · 🗑️ 삭제" : "꾹 누르면 순서·삭제 편집"}</span>`;
+    toolbar.innerHTML = `<span class="toolbar-hint">${editMode ? "☰ 끌어서 이동 · ✏️ 이름 수정 · 🗑 삭제" : "꾹 누르면 순서·삭제 편집"}</span>`;
     const editBtn = document.createElement("button");
     editBtn.type = "button";
     editBtn.className = "edit-toggle-btn" + (editMode ? " active" : "");
@@ -1006,6 +1351,7 @@
     editBtn.addEventListener("click", () => {
       editMode = !editMode;
       pendingDeleteId = null;
+      editingId = null;
       renderTodayList(loadRoutines());
     });
     toolbar.appendChild(editBtn);
@@ -1025,6 +1371,7 @@
       const isDone = doneIds.includes(r.id);
       const row = document.createElement("div");
       row.className = `routine-row ${timeClass(r.time || "")}` + (isDone ? " done" : "") + (editMode ? " editing" : "");
+      row.dataset.id = r.id;
 
       // Long press (450ms) anywhere on row enters edit mode
       let pressTimer = null;
@@ -1047,7 +1394,6 @@
       const timeCell = document.createElement("div");
       timeCell.className = "cell-time";
       timeCell.textContent = r.time || "루틴";
-
       const mainCell = document.createElement("div");
       mainCell.className = "cell-main";
 
@@ -1057,6 +1403,7 @@
       label.querySelector(".routine-name").textContent = r.name;
       label.addEventListener("click", () => {
         if (!editMode) toggleRoutine(selectedDate, r.id);
+        else openEditor(r.id);
       });
 
       const rightMeta = document.createElement("div");
@@ -1073,12 +1420,28 @@
       mainCell.appendChild(label);
       mainCell.appendChild(rightMeta);
 
+      if (editMode) {
+        const handle = document.createElement("div");
+        handle.className = "cell-handle";
+        handle.setAttribute("role", "button");
+        handle.setAttribute("aria-label", `${r.name} 순서 옮기기 (끌어서 이동)`);
+        handle.textContent = "☰";
+        handle.addEventListener("pointerdown", onHandlePointerDown);
+        row.appendChild(handle);
+      }
       row.appendChild(timeCell);
       row.appendChild(mainCell);
 
       if (editMode) {
         const ctrl = document.createElement("div");
         ctrl.className = "edit-controls";
+
+        const editRowBtn = document.createElement("button");
+        editRowBtn.type = "button";
+        editRowBtn.className = "move-btn icon-btn";
+        editRowBtn.textContent = "✏️";
+        editRowBtn.ariaLabel = `${r.name} 이름 수정`;
+        editRowBtn.addEventListener("click", () => openEditor(r.id));
 
         const upBtn = document.createElement("button");
         upBtn.type = "button";
@@ -1103,9 +1466,11 @@
         trashBtn.ariaLabel = `${r.name} 삭제`;
         trashBtn.addEventListener("click", () => {
           pendingDeleteId = pendingDeleteId === r.id ? null : r.id;
+          if (pendingDeleteId) editingId = null;
           renderTodayList(routines);
         });
 
+        ctrl.appendChild(editRowBtn);
         ctrl.appendChild(upBtn);
         ctrl.appendChild(downBtn);
         ctrl.appendChild(trashBtn);
@@ -1121,6 +1486,10 @@
         stampBtn.addEventListener("click", () => toggleRoutine(selectedDate, r.id));
         stampCell.appendChild(stampBtn);
         row.appendChild(stampCell);
+      }
+
+      if (editingId === r.id) {
+        row.appendChild(buildInlineEditor(r));
       }
 
       list.appendChild(row);
@@ -1155,7 +1524,7 @@
         acts.appendChild(cancelBtn);
         acts.appendChild(okBtn);
         confirmBar.appendChild(acts);
-        list.appendChild(confirmBar);
+        row.appendChild(confirmBar);
       }
     });
   }
